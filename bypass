@@ -1,0 +1,589 @@
+-- // SR SPEED BYPASS — By @Atlanta.rar//
+-- // 1 (Services) //
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local CoreGui = game:GetService("CoreGui")
+
+-- // 2 (Player + state) //
+local lp = Players.LocalPlayer
+local activated = false
+local keybindKB = Enum.KeyCode.E
+local keybindController = Enum.KeyCode.ButtonR1
+local waitingForKey = false
+local waitingForController = false
+local power = 100000
+local lagAmount = 0.12
+local lagConn = nil
+
+-- // SAVE / LOAD POWER CONFIG //
+local saveFile = "SR_Bypass_Power.txt"
+
+local function savePower()
+	if writefile then
+		writefile(saveFile, tostring(power))
+	end
+end
+
+local function loadPower()
+	if isfile and isfile(saveFile) then
+		local saved = readfile(saveFile)
+		local val = tonumber(saved)
+		if val then
+			power = val
+		end
+	end
+end
+
+loadPower()
+
+-- // 3 (Map power to lag amount) //
+local function applyPower(val)
+	power = math.clamp(val, 10000, 500000)
+	local t = (power - 10000) / 490000
+	lagAmount = t * 0.2
+	savePower()
+end
+
+applyPower(power)
+
+-- // 4 (Start / stop lag) //
+local function startLag()
+	if lagConn then lagConn:Disconnect() end
+	lagConn = RunService.RenderStepped:Connect(function()
+		if not activated then return end
+		if lagAmount > 0 then
+			local t = tick()
+			while tick() - t < lagAmount do end
+		end
+	end)
+end
+
+local function stopLag()
+	activated = false
+	if lagConn then lagConn:Disconnect(); lagConn = nil end
+end
+
+-- // INTRO SCREEN //
+local function playIntro()
+	local TS = TweenService
+	local LP = lp
+	
+	local introGui = Instance.new("ScreenGui")
+	introGui.Name = "SRIntro"
+	introGui.ResetOnSpawn = false
+	introGui.DisplayOrder = 999
+	introGui.IgnoreGuiInset = true
+	introGui.Parent = LP:WaitForChild("PlayerGui")
+
+	-- Transparent backdrop
+	local backdrop = Instance.new("Frame", introGui)
+	backdrop.Size = UDim2.new(1,0,1,0)
+	backdrop.BackgroundTransparency = 1
+	backdrop.BorderSizePixel = 0
+	backdrop.ZIndex = 1
+
+	-- Intro background music (cycles each execution)
+	local songIds = {
+		{id="rbxassetid://103409564066173", start=43},
+		{id="rbxassetid://73197748961359",  start=30},
+		{id="rbxassetid://111033331077910", start=34},
+		{id="rbxassetid://94281718874647",  start=45},
+	}
+	if not _G._divineLastSongIdx then _G._divineLastSongIdx = 0 end
+	local nextIdx = (_G._divineLastSongIdx % #songIds) + 1
+	_G._divineLastSongIdx = nextIdx
+	local introSound = Instance.new("Sound", introGui)
+	local songData = songIds[nextIdx]
+	introSound.SoundId = songData.id
+	introSound.Volume = 0.6
+	introSound.RollOffMaxDistance = 0
+	introSound.TimePosition = songData.start
+	pcall(function() introSound:Play() end)
+
+	-- Center container
+	local center = Instance.new("Frame", backdrop)
+	center.Size = UDim2.new(0,500,0,160)
+	center.Position = UDim2.new(0.5,-250,0.5,-80)
+	center.BackgroundTransparency = 1
+	center.ZIndex = 3
+
+	-- Main title label (typing target)
+	local title = Instance.new("TextLabel", center)
+	title.Size = UDim2.new(1,0,0,80)
+	title.Position = UDim2.new(0,0,0,10)
+	title.BackgroundTransparency = 1
+	title.Text = ""
+	title.TextColor3 = Color3.fromRGB(255,255,255)
+	title.Font = Enum.Font.GothamBlack
+	title.TextSize = 52
+	title.TextXAlignment = Enum.TextXAlignment.Center
+	title.ZIndex = 4
+	title.TextStrokeTransparency = 0
+	title.TextStrokeColor3 = Color3.fromRGB(0,0,0)
+	
+	-- flowing white shimmer across the title
+	local titleGrad = Instance.new("UIGradient", title)
+	titleGrad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0,Color3.fromRGB(255,255,255)),
+		ColorSequenceKeypoint.new(0.35,Color3.fromRGB(200,200,200)),
+		ColorSequenceKeypoint.new(0.65,Color3.fromRGB(100,100,100)),
+		ColorSequenceKeypoint.new(1,Color3.fromRGB(255,255,255))
+	})
+	task.spawn(function()
+		while title and title.Parent do
+			titleGrad.Offset = Vector2.new(-1,0)
+			TS:Create(titleGrad,TweenInfo.new(2.2,Enum.EasingStyle.Linear),{Offset=Vector2.new(1,0)}):Play()
+			task.wait(2.2)
+		end
+	end)
+	
+	-- radiant black+white rotating glow outline
+	local titleGlow = Instance.new("UIStroke", title)
+	titleGlow.Color = Color3.fromRGB(255,255,255); titleGlow.Thickness = 2.5; titleGlow.Transparency = 0.1
+	titleGlow.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+	local titleGlowGrad = Instance.new("UIGradient", titleGlow)
+	titleGlowGrad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0,Color3.fromRGB(0,0,0)),
+		ColorSequenceKeypoint.new(0.5,Color3.fromRGB(255,255,255)),
+		ColorSequenceKeypoint.new(1,Color3.fromRGB(0,0,0))
+	})
+	task.spawn(function()
+		while titleGlowGrad and titleGlowGrad.Parent do
+			TS:Create(titleGlowGrad,TweenInfo.new(2,Enum.EasingStyle.Linear),{Rotation=360}):Play()
+			task.wait(2);titleGlowGrad.Rotation=0
+		end
+	end)
+
+	-- Blinking cursor
+	local cursor = Instance.new("TextLabel", center)
+	cursor.Size = UDim2.new(0,4,0,54)
+	cursor.AnchorPoint = Vector2.new(0,0)
+	cursor.Position = UDim2.new(0.5,0,0,18)
+	cursor.BackgroundColor3 = Color3.fromRGB(255,255,255)
+	cursor.BackgroundTransparency = 0
+	cursor.BorderSizePixel = 0
+	cursor.Text = ""
+	cursor.ZIndex = 5
+	Instance.new("UICorner",cursor).CornerRadius = UDim.new(0,2)
+	local curStroke = Instance.new("UIStroke",cursor);curStroke.Color=Color3.fromRGB(100,100,100);curStroke.Thickness=1
+
+	-- Subtitle (UPDATED)
+	local sub = Instance.new("TextLabel", center)
+	sub.Size = UDim2.new(1,0,0,28)
+	sub.Position = UDim2.new(0,0,0,90)
+	sub.BackgroundTransparency = 1
+	sub.Text = "discord.gg/hczRA84KW"
+	sub.TextColor3 = Color3.fromRGB(200,200,200)
+	sub.Font = Enum.Font.Gotham
+	sub.TextSize = 14
+	sub.TextXAlignment = Enum.TextXAlignment.Center
+	sub.TextTransparency = 1
+	sub.TextStrokeTransparency = 0
+	sub.TextStrokeColor3 = Color3.fromRGB(0,0,0)
+	sub.ZIndex = 4
+
+	-- Blink cursor loop
+	local cursorVisible = true
+	local cursorConn = RunService.Heartbeat:Connect(function()
+		local t = tick()
+		cursorVisible = (t % 1) < 0.55
+		cursor.BackgroundTransparency = cursorVisible and 0 or 1
+	end)
+
+	-- Type out "SR SPEED BYPASS V1"
+	local fullText = "SR SPEED BYPASS V1"
+	task.wait(0.3)
+	for i = 1, #fullText do
+		title.Text = fullText:sub(1,i)
+		local textW = title.TextBounds.X
+		cursor.Position = UDim2.new(0.5, math.floor(textW/2)+4, 0, 18)
+		task.wait(0.08)
+	end
+
+	task.wait(0.5)
+
+	-- Fade in subtitle
+	TS:Create(sub, TweenInfo.new(0.4), {TextTransparency=0}):Play()
+	task.wait(0.8)
+
+	-- Fade out cursor
+	cursorConn:Disconnect()
+	TS:Create(cursor, TweenInfo.new(0.2), {BackgroundTransparency=1}):Play()
+	task.wait(0.3)
+
+	-- Fade out text
+	TS:Create(title, TweenInfo.new(0.5), {TextTransparency=1}):Play()
+	TS:Create(sub, TweenInfo.new(0.5), {TextTransparency=1}):Play()
+	task.wait(0.7)
+	pcall(function() introSound:Stop() end)
+	introGui:Destroy()
+end
+
+-- Play intro before GUI
+playIntro()
+
+-- // 5 (Cleanup) //
+if CoreGui:FindFirstChild("SR_Ultimate_Bypass") then
+	CoreGui.SR_Ultimate_Bypass:Destroy()
+end
+
+-- // 6 (ScreenGui) //
+local gui = Instance.new("ScreenGui")
+gui.Name = "SR_Ultimate_Bypass"
+gui.ResetOnSpawn = false
+gui.Parent = CoreGui
+
+-- // 7 (Main frame) //
+local main = Instance.new("Frame")
+main.Size = UDim2.new(0, 180, 0, 0)
+main.Position = UDim2.new(0.5, -90, 0.5, -130)
+main.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+main.BackgroundTransparency = 0.05
+main.BorderSizePixel = 0
+main.Active = true
+main.Draggable = true
+main.ClipsDescendants = true
+main.Parent = gui
+
+-- Minimized Bar
+local minimizedBar = Instance.new("Frame")
+minimizedBar.Size = UDim2.new(0, 180, 0, 34)
+minimizedBar.Position = UDim2.new(0.5, -90, 0.5, -130)
+minimizedBar.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+minimizedBar.BackgroundTransparency = 0.05
+minimizedBar.BorderSizePixel = 0
+minimizedBar.Active = true
+minimizedBar.Draggable = true
+minimizedBar.Visible = false
+minimizedBar.Parent = gui
+
+local minStroke = Instance.new("UIStroke")
+minStroke.Thickness = 2
+minStroke.Color = Color3.fromRGB(255, 255, 255)
+minStroke.Parent = minimizedBar
+Instance.new("UICorner", minimizedBar).CornerRadius = UDim.new(0, 10)
+
+local minTitle = Instance.new("TextLabel")
+minTitle.Size = UDim2.new(0.7, 0, 1, 0)
+minTitle.Position = UDim2.new(0, 10, 0, 0)
+minTitle.BackgroundTransparency = 1
+minTitle.Text = "SR BYPASS"
+minTitle.TextColor3 = Color3.fromRGB(220, 220, 220)
+minTitle.Font = Enum.Font.GothamBold
+minTitle.TextSize = 16
+minTitle.TextXAlignment = Enum.TextXAlignment.Left
+minTitle.Parent = minimizedBar
+
+local showBtn = Instance.new("TextButton")
+showBtn.Size = UDim2.new(0, 28, 0, 28)
+showBtn.Position = UDim2.new(1, -34, 0, 3)
+showBtn.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+showBtn.Text = "➕"
+showBtn.TextColor3 = Color3.fromRGB(220, 220, 220)
+showBtn.Font = Enum.Font.GothamBold
+showBtn.TextSize = 18
+showBtn.BorderSizePixel = 0
+showBtn.AutoButtonColor = false
+showBtn.Parent = minimizedBar
+Instance.new("UICorner", showBtn).CornerRadius = UDim.new(0, 6)
+
+local mainStroke = Instance.new("UIStroke")
+mainStroke.Thickness = 2
+mainStroke.Color = Color3.fromRGB(255, 255, 255)
+mainStroke.Parent = main
+
+Instance.new("UICorner", main).CornerRadius = UDim.new(0, 10)
+
+TweenService:Create(main, TweenInfo.new(0.5, Enum.EasingStyle.Quint), {
+	Size = UDim2.new(0, 180, 0, 340)
+}):Play()
+
+-- // 8 (Title) //
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(0.75, 0, 0, 30)
+title.Position = UDim2.new(0, 0, 0, 4)
+title.BackgroundTransparency = 1
+title.Text = "SR BYPASS"
+title.TextColor3 = Color3.fromRGB(220, 220, 220)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 18
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = main
+
+-- Hide Button (➖)
+local hideBtn = Instance.new("TextButton")
+hideBtn.Size = UDim2.new(0, 26, 0, 26)
+hideBtn.Position = UDim2.new(1, -32, 0, 4)
+hideBtn.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+hideBtn.Text = "➖"
+hideBtn.TextColor3 = Color3.fromRGB(220, 220, 220)
+hideBtn.Font = Enum.Font.GothamBold
+hideBtn.TextSize = 18
+hideBtn.BorderSizePixel = 0
+hideBtn.AutoButtonColor = false
+hideBtn.Parent = main
+Instance.new("UICorner", hideBtn).CornerRadius = UDim.new(0, 6)
+
+-- Hide / Show Logic
+local isHidden = false
+
+hideBtn.MouseButton1Click:Connect(function()
+	isHidden = true
+	main.Visible = false
+	minimizedBar.Visible = true
+end)
+
+showBtn.MouseButton1Click:Connect(function()
+	isHidden = false
+	main.Visible = true
+	minimizedBar.Visible = false
+end)
+
+-- Discord link (main GUI)
+local discordLabel = Instance.new("TextLabel")
+discordLabel.Size = UDim2.new(1, 0, 0, 16)
+discordLabel.Position = UDim2.new(0, 0, 0, 32)
+discordLabel.BackgroundTransparency = 1
+discordLabel.Text = "discord.gg/a9W6paQNU"
+discordLabel.TextColor3 = Color3.fromRGB(130, 130, 255)
+discordLabel.Font = Enum.Font.GothamMedium
+discordLabel.TextSize = 9
+discordLabel.Parent = main
+
+-- // 9 (Power config) //
+local powerLabel = Instance.new("TextLabel")
+powerLabel.Size = UDim2.new(0.8, 0, 0, 18)
+powerLabel.Position = UDim2.new(0.1, 0, 0, 58)
+powerLabel.BackgroundTransparency = 1
+powerLabel.Text = "FIND ESTIMATED POWER"
+powerLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+powerLabel.Font = Enum.Font.GothamBold
+powerLabel.TextSize = 11
+powerLabel.TextXAlignment = Enum.TextXAlignment.Left
+powerLabel.Parent = main
+
+local powerBox = Instance.new("TextBox")
+powerBox.Size = UDim2.new(0.8, 0, 0, 32)
+powerBox.Position = UDim2.new(0.1, 0, 0, 78)
+powerBox.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+powerBox.Text = tostring(power)
+powerBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+powerBox.Font = Enum.Font.GothamBold
+powerBox.TextSize = 13
+powerBox.BorderSizePixel = 0
+powerBox.ClearTextOnFocus = false
+powerBox.Parent = main
+
+Instance.new("UICorner", powerBox).CornerRadius = UDim.new(0, 6)
+
+powerBox.FocusLost:Connect(function()
+	local val = tonumber(powerBox.Text)
+	if val then
+		applyPower(val)
+		powerBox.Text = tostring(power)
+	else
+		powerBox.Text = tostring(power)
+	end
+end)
+
+-- SAVE POWER BUTTON //
+local saveBtn = Instance.new("TextButton")
+saveBtn.Size = UDim2.new(0.8, 0, 0, 28)
+saveBtn.Position = UDim2.new(0.1, 0, 0, 118)
+saveBtn.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+saveBtn.Text = "💾 SAVE POWER CONFIG"
+saveBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+saveBtn.Font = Enum.Font.GothamBold
+saveBtn.TextSize = 11
+saveBtn.BorderSizePixel = 0
+saveBtn.AutoButtonColor = false
+saveBtn.Parent = main
+Instance.new("UICorner", saveBtn).CornerRadius = UDim.new(0, 6)
+
+saveBtn.MouseButton1Click:Connect(function()
+	savePower()
+	saveBtn.Text = "✅ SAVED!"
+	task.delay(1.5, function()
+		if saveBtn and saveBtn.Parent then
+			saveBtn.Text = "💾 SAVE POWER CONFIG"
+		end
+	end)
+end)
+
+-- // 10 (Keybinds) //
+local kbLabel = Instance.new("TextLabel")
+kbLabel.Size = UDim2.new(0.8, 0, 0, 16)
+kbLabel.Position = UDim2.new(0.1, 0, 0, 155)
+kbLabel.BackgroundTransparency = 1
+kbLabel.Text = "💻 KEYBOARD:"
+kbLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+kbLabel.Font = Enum.Font.GothamMedium
+kbLabel.TextSize = 10
+kbLabel.TextXAlignment = Enum.TextXAlignment.Left
+kbLabel.Parent = main
+
+local kbBtn = Instance.new("TextButton")
+kbBtn.Size = UDim2.new(0.35, 0, 0, 26)
+kbBtn.Position = UDim2.new(0.1, 0, 0, 173)
+kbBtn.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+kbBtn.Text = keybindKB.Name
+kbBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+kbBtn.Font = Enum.Font.GothamBold
+kbBtn.TextSize = 12
+kbBtn.BorderSizePixel = 0
+kbBtn.AutoButtonColor = false
+kbBtn.Parent = main
+Instance.new("UICorner", kbBtn).CornerRadius = UDim.new(0, 6)
+
+local ctrlLabel = Instance.new("TextLabel")
+ctrlLabel.Size = UDim2.new(0.8, 0, 0, 16)
+ctrlLabel.Position = UDim2.new(0.1, 0, 0, 205)
+ctrlLabel.BackgroundTransparency = 1
+ctrlLabel.Text = "🎮 CONTROLLER:"
+ctrlLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+ctrlLabel.Font = Enum.Font.GothamMedium
+ctrlLabel.TextSize = 10
+ctrlLabel.TextXAlignment = Enum.TextXAlignment.Left
+ctrlLabel.Parent = main
+
+local ctrlBtn = Instance.new("TextButton")
+ctrlBtn.Size = UDim2.new(0.35, 0, 0, 26)
+ctrlBtn.Position = UDim2.new(0.1, 0, 0, 223)
+ctrlBtn.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+ctrlBtn.Text = keybindController.Name
+ctrlBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+ctrlBtn.Font = Enum.Font.GothamBold
+ctrlBtn.TextSize = 12
+ctrlBtn.BorderSizePixel = 0
+ctrlBtn.AutoButtonColor = false
+ctrlBtn.Parent = main
+Instance.new("UICorner", ctrlBtn).CornerRadius = UDim.new(0, 6)
+
+kbBtn.MouseButton1Click:Connect(function()
+	waitingForKey = true
+	kbBtn.Text = "..."
+end)
+
+ctrlBtn.MouseButton1Click:Connect(function()
+	waitingForController = true
+	ctrlBtn.Text = "..."
+end)
+
+-- // 11 (Toggle button) //
+local toggleBtn = Instance.new("TextButton")
+toggleBtn.Size = UDim2.new(0.8, 0, 0, 40)
+toggleBtn.Position = UDim2.new(0.1, 0, 0, 260)
+toggleBtn.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+toggleBtn.Text = "OFF"
+toggleBtn.TextColor3 = Color3.new(1, 1, 1)
+toggleBtn.Font = Enum.Font.GothamBold
+toggleBtn.TextSize = 14
+toggleBtn.BorderSizePixel = 0
+toggleBtn.AutoButtonColor = false
+toggleBtn.Parent = main
+
+Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0, 6)
+
+-- // 12 (Toggle logic) //
+local function toggle()
+	if not activated then
+		activated = true
+		toggleBtn.Text = "ON"
+		toggleBtn.BackgroundColor3 = Color3.fromRGB(0, 170, 0)
+		startLag()
+	else
+		stopLag()
+		toggleBtn.Text = "OFF"
+		toggleBtn.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+	end
+end
+
+toggleBtn.MouseButton1Click:Connect(toggle)
+
+-- // 13 (Input listener) //
+UserInputService.InputBegan:Connect(function(input, gpe)
+	if gpe then return end
+	
+	if waitingForKey then
+		if input.UserInputType == Enum.UserInputType.Keyboard then
+			keybindKB = input.KeyCode
+			kbBtn.Text = keybindKB.Name
+			waitingForKey = false
+		end
+		return
+	end
+	
+	if waitingForController then
+		if input.UserInputType == Enum.UserInputType.Gamepad1 then
+			keybindController = input.KeyCode
+			ctrlBtn.Text = keybindController.Name
+			waitingForController = false
+		end
+		return
+	end
+	
+	if input.KeyCode == keybindKB or input.KeyCode == keybindController then
+		toggle()
+	end
+end)
+
+-- // 14 (Re-apply on respawn) //
+lp.CharacterAdded:Connect(function()
+	task.wait(1)
+	if activated then
+		stopLag()
+		activated = true
+		startLag()
+	end
+end)
+
+-- // HEAD LABEL: “SR | BYPASS” //
+local function createHeadLabel()
+	if not lp.Character then return end
+	
+	local head = lp.Character:FindFirstChild("Head")
+	if not head then return end
+	
+	-- Cleanup old label if exists
+	for _, v in ipairs(head:GetChildren()) do
+		if v.Name == "SR_Bypass_Label" then
+			v:Destroy()
+		end
+	end
+	
+	local billboard = Instance.new("BillboardGui")
+	billboard.Name = "SR_Bypass_Label"
+	billboard.Adornee = head
+	billboard.Size = UDim2.new(0, 200, 0, 50)
+	billboard.StudsOffset = Vector3.new(0, 3, 0)
+	billboard.AlwaysOnTop = true
+	billboard.LightInfluence = 0
+	billboard.Parent = head
+	
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.new(1, 0, 1, 0)
+	label.BackgroundTransparency = 1
+	label.Text = "SR | BYPASS"
+	label.TextColor3 = Color3.fromRGB(255, 255, 255)
+	label.Font = Enum.Font.GothamBold
+	label.TextSize = 18
+	label.TextStrokeTransparency = 0
+	label.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+	label.Parent = billboard
+end
+
+-- Attach label when character loads
+lp.CharacterAdded:Connect(function()
+	task.wait(1)
+	createHeadLabel()
+end)
+
+-- Initial character
+if lp.Character then
+	task.wait(1)
+	createHeadLabel()
+end
+
+-- // 15 (End) //
